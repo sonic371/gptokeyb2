@@ -702,6 +702,17 @@ int text_input_chord_mods()
 }
 
 
+static void press_button_key(int btn, const gptokeyb_button *button)
+{   // Remember the modifiers, so the release matches even if the state changed.
+    int mod = button->modifier | text_input_chord_mods();
+
+    current_state.held_mods[btn] = mod;
+
+    GPTK2_DEBUG(DBG_KEYBOARD, "PRESSED '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
+    emitKey(kb_uinp_fd, button->keycode, true, mod);
+}
+
+
 void update_button(int btn, bool pressed)
 {
     Uint32 btn_mask = (1<<btn);
@@ -757,9 +768,7 @@ void update_button(int btn, bool pressed)
 
             if (button->keycode != 0)
             {
-                int mod = button->modifier | text_input_chord_mods();
-                GPTK2_DEBUG(DBG_KEYBOARD, "PRESSED '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
-                emitKey(kb_uinp_fd, button->keycode, true, mod);
+                press_button_key(btn, button);
 
                 if (button->repeat && !(current_state.in_repeat & btn_mask))
                 {
@@ -876,7 +885,7 @@ void update_button(int btn, bool pressed)
             case SPC_DIR_SPACE:
                 if (input_active())
                 {
-                    emitTextInputKey(KEY_SPACE, false);
+                    input_add_space();
                     haptic_bump(0x6FFF, 40);
                 }
                 break;
@@ -897,9 +906,8 @@ void update_button(int btn, bool pressed)
 
         if (button->keycode != 0)
         {
-            int mod = button->modifier | text_input_chord_mods();
-            GPTK2_DEBUG(DBG_KEYBOARD, "PRESSED '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
-            emitKey(kb_uinp_fd, button->keycode, true, mod);
+            press_button_key(btn, button);
+            input_raw_key(button->keycode, current_state.held_mods[btn]);
         }
     }
     else if (was_released(btn))
@@ -928,18 +936,8 @@ void update_button(int btn, bool pressed)
 
         if (button->keycode != 0)
         {
-            int mod = button->modifier | text_input_chord_mods();
             GPTK2_DEBUG(DBG_KEYBOARD, "RELEASE '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
-            emitKey(kb_uinp_fd, button->keycode, false, mod);
+            emitKey(kb_uinp_fd, button->keycode, false, current_state.held_mods[btn]);
         }
-
-        // When a chord button is released, always release its modifier
-        if (btn == GBTN_A && chord_button_free(GBTN_A))
-            emitModifier(false, MOD_CTRL);
-        if (btn == GBTN_B && chord_button_free(GBTN_B))
-            emitModifier(false, MOD_ALT);
-        if (btn == GBTN_R1 && chord_button_free(GBTN_R1))
-            emitModifier(false, MOD_SHIFT);
-
     }
 }

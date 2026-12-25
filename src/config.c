@@ -139,11 +139,20 @@ const char *spc_names[] = {
     "prev_letter",
     "next_word",
     "prev_word",
+    "upper_case",
     "lower_case",
-    "tolower",
     "toggle_case",
     "finish_text",
     "cancel_text",
+    "dir_combo_right",
+    "dir_combo_up",
+    "dir_combo_left",
+    "dir_combo_down",
+    "dir_slot_1",
+    "dir_slot_2",
+    "dir_slot_3",
+    "dir_slot_4",
+    "dir_space",
 };
 
 const char *ovl_names[] = {
@@ -307,6 +316,8 @@ void config_dump()
     printf("deadzone_triggers = %d\n", current_state.deadzone_triggers);
     printf("dpad_mouse_normalize = %s\n", (current_state.dpad_mouse_normalize ? "true" : "false" ));
     printf("adaptive_scroll = %s\n", (current_state.adaptive_scroll ? "true" : "false" ));
+    printf("mouse_accel_power = %d\n", current_state.mouse_accel_power);
+    printf("scroll_accel_power = %d\n", current_state.scroll_accel_power);
     printf("scroll_fastest_ms = %d\n", current_state.scroll_fastest_ms);
     printf("dir_stick_deadzone = %d\n", current_state.dir_stick_deadzone);
     printf("dir_stick_release = %d\n", current_state.dir_stick_release);

@@ -309,6 +309,7 @@ typedef struct
 
     Uint32 in_repeat;
     Uint32 held_since[GBTN_MAX];
+    int held_mods[GBTN_MAX];   // modifiers sent with each button's key press
     Uint32 next_repeat[GBTN_MAX];
 
     const gptokeyb_button *button_held[GBTN_MAX];
@@ -556,6 +557,8 @@ void input_clear_state();
 void dump_word_sets();
 void dump_char_sets();
 
+void input_raw_key(int keycode, int modifier);
+void input_add_space();
 void input_add_letter();
 void input_rem_letter();
 void input_next_letter(int amount);

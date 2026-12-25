@@ -498,7 +498,11 @@ void input_stop()
 
 void input_rem_char()
 {
-    emitTextInputKey(KEY_BACKSPACE, false);
+    // Not emitTextInputKey(): a held chord button would make it Ctrl+Backspace.
+    emitKey(kb_uinp_fd, KEY_BACKSPACE, true, 0);
+    SDL_Delay(16);
+    emitKey(kb_uinp_fd, KEY_BACKSPACE, false, 0);
+    SDL_Delay(16);
 }
 
 
@@ -593,6 +597,69 @@ void input_add_word(const char *word, size_t word_len)
 }
 
 
+static void input_forget()
+{   // The typed text can no longer be tracked (submitted, cursor moved, ...):
+    // forget it, so cancel_text never deletes text it didn't type.
+    memset(input_text, 0, sizeof(input_text));
+    current_offset = 0;
+    current_word_len = 0;
+    preview_shown = false;
+
+    if (active_char_set != NULL)
+        input_text[0] = active_char_set->characters[current_letter];
+}
+
+
+static void input_advance()
+{   // The character at current_offset was just typed, move past it.
+    if (text_input_chord_mods() & (MOD_CTRL | MOD_ALT))
+    {   // it was a shortcut, not text
+        input_forget();
+        return;
+    }
+
+    if (current_offset < MAX_TEXT_LENGTH - 1)
+        current_offset++;
+
+    input_text[current_offset] = 0;
+}
+
+
+void input_raw_key(int keycode, int modifier)
+{   // A button sent a plain key (not a text input action) while typing.
+    if (active_char_set == NULL)
+        return;
+
+    if (keycode != KEY_BACKSPACE || modifier != 0)
+    {
+        input_forget();
+    }
+    else if (preview_shown)
+    {   // it deleted the preview
+        preview_shown = false;
+    }
+    else if (current_offset > 0)
+    {
+        current_offset--;
+        input_text[current_offset] = 0;
+    }
+}
+
+
+void input_add_space()
+{
+    if (preview_shown)
+    {   // keep the previewed letter
+        preview_shown = false;
+        input_advance();
+    }
+
+    emitTextInputKey(KEY_SPACE, false);
+    input_text[current_offset] = ' ';
+    input_advance();
+}
+
+
 void input_clear_state()
 {
     printf("input_clear_state\n");
@@ -615,6 +682,7 @@ void input_accept()
     printf("input_accept\n");
 
     emitTextInputKey(KEY_ENTER, false);
+    input_forget();
     input_dir_reset_position();
     pop_state();
 }
@@ -1226,11 +1294,7 @@ void input_dir_commit_slot(int slot)
 
     input_text[current_offset] = active_char_set->characters[char_idx];
     input_add_char();
-
-    current_offset++;
-    if ((size_t)current_offset >= MAX_TEXT_LENGTH)
-        current_offset = MAX_TEXT_LENGTH - 1;
-    input_text[current_offset] = 0;
+    input_advance();
 
     // Reset combo state for next character
     // Keep group selected so repeated A presses type consecutive chars
@@ -1255,6 +1319,9 @@ void input_dir_commit_current()
         input_rem_char();
     preview_shown = false;
 
+    // Space or backspace may have moved the cursor since the slot was picked.
+    dir_show_slot();
+
     char c = input_text[current_offset];
     if (c != 0)
     {
@@ -1274,11 +1341,9 @@ void input_dir_commit_current()
         {
             input_add_char();
         }
+
+        input_advance();
     }
-    current_offset++;
-    if ((size_t)current_offset >= MAX_TEXT_LENGTH)
-        current_offset = MAX_TEXT_LENGTH - 1;
-    input_text[current_offset] = 0;
 
     // Reset for next character
     dir_group_index = -1;
