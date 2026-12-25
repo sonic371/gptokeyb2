@@ -1,0 +1,33 @@
+# Checks for ../pro_8pen.ini:  name | steps (see keys.c) | expected keys
+
+letters n a y s t i e o       | +l2 L:rdc L:ruc L:urc L:ulc L:luc L:ldc L:dlc L:drc -l2 | N A Y S T I E O
+further turns, further letters | +l2 L:rdlc L:rdluc -l2             | M F
+letter cut through the center | +l2 L:r L:c w15 L:d L:c w80 -l2    | N
+numbers on R1                 | +l2 +r1 L:rdc -r1 L:rdc -l2        | 1 N
+
+flicks are arrows             | +l2 L:r L:c w60 L:l L:c w60 L:u L:c w60 L:d L:c w60 -l2 | RIGHT LEFT UP DOWN
+right stick flicks too        | +l2 R:u R:c w60 -l2                | UP
+two quick flicks, no letter   | +l2 L:r L:c w60 L:d L:c w60 -l2    | RIGHT DOWN
+opposite flicks, no pause     | +l2 L:rlc w60 -l2                  | RIGHT LEFT
+stick springs back past center | +l2 R:d R=-12000 R=0 w80 -l2      | DOWN
+flick then letter             | +l2 L:u L:c w60 L:rdc -l2          | UP N
+letter then flick             | +l2 L:rdc w60 L:u L:c w60 -l2      | N UP
+small nudge does nothing      | +l2 R=15000 w20 R=0 w80 -l2        |
+held flick repeats            | +l2 L:r w825 L:c w80 -l2           | RIGHT RIGHT RIGHT RIGHT RIGHT
+slip sideways while repeating | +l2 L:r w625 L:u w100 L:c w80 -l2  | RIGHT
+
+terminal, Alt+Shift+Enter     | +l2 +a +x =guide -x -a -l2         | LEFTSHIFT+ LEFTALT+ ENTER LEFTSHIFT- LEFTALT-
+Super+Enter                   | +l2 +b =guide -b -l2               | LEFTMETA+ ENTER LEFTMETA-
+Ctrl+A                        | +l2 +y L:ruc -y -l2                | LEFTCTRL+ A LEFTCTRL-
+Alt+3                         | +l2 +r1 +a L:rdluc -a -r1 -l2      | LEFTALT+ 3 LEFTALT-
+Ctrl+Alt+3, thumb slides Y to A | +l2 +r1 +y +a -y L:rdluc -a L:rdluc -r1 -l2 | LEFTALT+ LEFTCTRL+ 3 LEFTALT- LEFTCTRL- 3
+used Shift goes when released | +l2 +a +x =guide -x L:rdc -a -l2   | LEFTSHIFT+ LEFTALT+ ENTER LEFTSHIFT- LEFTALT- LEFTALT+ N LEFTALT-
+capital, and ! from Shift+1   | +l2 +x L:rdc +r1 L:rdc -r1 -x -l2  | LEFTSHIFT+ N LEFTSHIFT- LEFTSHIFT+ 1 LEFTSHIFT-
+Ctrl+flick                    | +l2 +y L:l L:c w60 -y -l2          | LEFTCTRL+ LEFT LEFTCTRL-
+L2 let go first, no stuck Ctrl | +l2 +y +left -l2 -left -y         | LEFTCTRL+ LEFT LEFTCTRL-
+
+other keys while typing       | +l2 =up =down =left =right =back =l1 =r2 =start -l2 | UP DOWN LEFT RIGHT ESC BACKSPACE SPACE ENTER
+not typing                    | =a =b =x =y =up =back =start =guide | LEFT RIGHT MIDDLE UP ESC ENTER TAB
+scroll                        | R:d w50 R:c R:u w50 R:c            | WHEEL_DOWN WHEEL_UP
+nothing inside scroll deadzone | R=1900 w600 R=0                   |
+slow scroll just outside it   | R=4000 w600 R=0                    | WHEEL_DOWN

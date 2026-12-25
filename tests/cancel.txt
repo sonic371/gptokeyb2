@@ -1,0 +1,10 @@
+# Checks for cancel.ini:  name | steps (see keys.c) | expected keys
+
+cancel deletes the letters    | +l2 L:rdc L:ruc =back -l2          | N A BACKSPACE BACKSPACE
+backspaces are counted        | +l2 L:rdc L:ruc =l1 =l1 =back -l2  | N A BACKSPACE BACKSPACE
+space is counted              | +l2 L:rdc =r2 =back -l2            | N SPACE BACKSPACE BACKSPACE
+nothing before the cursor move | +l2 L:rdc =left L:rdc =back -l2   | N LEFT N BACKSPACE
+nothing before Enter          | +l2 L:rdc =start L:rdc =back -l2   | N ENTER N BACKSPACE
+shortcut is not text          | +l2 +y L:rdc -y =back -l2          | LEFTCTRL+ N LEFTCTRL-
+never Ctrl+Backspace          | +l2 L:rdc +y =back -y -l2          | N BACKSPACE
+no flicks unless turned on    | +l2 L:r L:c w60 -l2                |
