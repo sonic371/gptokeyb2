@@ -43,7 +43,7 @@ bool current_left_analog_as_mouse = false;
 bool current_right_analog_as_mouse = false;
 bool current_left_analog_as_absolute_mouse = false;
 bool current_right_analog_as_absolute_mouse = false;
-bool current_mouse_wheel_amount = DEFAULT_MOUSE_WHEEL_AMOUNT;
+int current_mouse_wheel_amount = DEFAULT_MOUSE_WHEEL_AMOUNT;
 
 bool exclusive_mode = false;
 
@@ -248,6 +248,8 @@ void controllers_disable_exclusive()
 
 void push_temp_state(gptokeyb_config *new_config, int btn)
 {
+    GPTK2_DEBUG(DBG_STATES, "hold_state: %s (%s)\n", new_config->name, gbtn_names[btn]);
+
     config_temp_stack[btn] = new_config;
     config_temp_stack_order[btn] = ++config_temp_stack_order_id;
 
@@ -258,6 +260,10 @@ void push_temp_state(gptokeyb_config *new_config, int btn)
 void pop_temp_state(int btn)
 {
     bool all_done = true;
+
+    if (config_temp_stack[btn] != NULL)
+        GPTK2_DEBUG(DBG_STATES, "release_state: %s (%s)\n", config_temp_stack[btn]->name, gbtn_names[btn]);
+
     config_temp_stack[btn] = NULL;
     config_temp_stack_order[btn] = 0;
 
@@ -289,13 +295,7 @@ void push_state(gptokeyb_config *new_config)
         return;
     }
 
-#ifdef GPTK2_DEBUG_ENABLED
-    for (int i = 0; i < gptokeyb_config_depth; i++) {
-        printf("  ");
-    }
-
-    printf("push_state: %s\n", new_config->name);
-#endif
+    GPTK2_DEBUG(DBG_STATES, "%*spush_state: %s\n", gptokeyb_config_depth * 2, "", new_config->name);
 
     config_stack[++gptokeyb_config_depth] = new_config;
 
@@ -304,12 +304,7 @@ void push_state(gptokeyb_config *new_config)
 
 void set_state(gptokeyb_config *new_config)
 {
-#ifdef GPTK2_DEBUG_ENABLED
-    for (int i = 0; i < gptokeyb_config_depth; i++) {
-        printf("  ");
-    }
-    printf("set_state: %s\n", new_config->name);
-#endif
+    GPTK2_DEBUG(DBG_STATES, "%*sset_state: %s\n", gptokeyb_config_depth * 2, "", new_config->name);
 
     config_stack[gptokeyb_config_depth] = new_config;
 
@@ -321,12 +316,7 @@ void pop_state()
     if (gptokeyb_config_depth == 0)
         return;
 
-#ifdef GPTK2_DEBUG_ENABLED
-    for (int i = 0; i < gptokeyb_config_depth; i++) {
-        printf("  ");
-    }
-    printf("pop_state: %s\n", config_stack[gptokeyb_config_depth]->name);
-#endif
+    GPTK2_DEBUG(DBG_STATES, "%*spop_state: %s\n", gptokeyb_config_depth * 2, "", config_stack[gptokeyb_config_depth]->name);
 
     gptokeyb_config_depth--;
 
@@ -336,7 +326,7 @@ void pop_state()
 
 bool is_pressed(int btn)
 {   // returns tree if button is down
-    if (btn < 0 || btn > GBTN_MAX)
+    if (btn < 0 || btn >= GBTN_MAX)
         return false;
 
     return (current_state.pressed & (1<<btn)) != 0;
@@ -344,7 +334,7 @@ bool is_pressed(int btn)
 
 bool was_pressed(int btn)
 {   // this will only activate once per button press
-    if (btn < 0 || btn > GBTN_MAX)
+    if (btn < 0 || btn >= GBTN_MAX)
         return false;
 
     return (((current_state.pressed & (1<<btn)) != 0) && ((current_state.last_pressed & (1<<btn)) == 0));
@@ -352,7 +342,7 @@ bool was_pressed(int btn)
 
 bool was_released(int btn)
 {   // will only activate if the button was released
-    if (btn < 0 || btn > GBTN_MAX)
+    if (btn < 0 || btn >= GBTN_MAX)
         return false;
 
     return (((current_state.pressed & (1<<btn)) == 0) && ((current_state.last_pressed & (1<<btn)) != 0));
@@ -419,10 +409,36 @@ void state_update()
 }
 
 
+int state_repeat_timeout()
+{   // milliseconds until the next button repeat is due, or -1 if nothing is repeating.
+    Uint32 current_ticks = SDL_GetTicks();
+    int timeout = -1;
+
+    for (int btn=0; btn < GBTN_MAX; btn++)
+    {
+        if ((current_state.in_repeat & (1<<btn)) == 0)
+            continue;
+
+        if (!is_pressed(btn))
+            continue;
+
+        Sint32 remaining = (Sint32)(current_state.next_repeat[btn] - current_ticks);
+
+        if (remaining < 0)
+            remaining = 0;
+
+        if (timeout < 0 || remaining < timeout)
+            timeout = remaining;
+    }
+
+    return timeout;
+}
+
+
 void state_change_update()
 {   // check as mouse_move and input set stuff.
 
-    #define NOT_FOUND_DPADS (!found_dpad_as_mouse || !found_left_analog_as_mouse || !found_right_analog_as_mouse || !found_left_analog_as_absolute_mouse || !found_right_analog_as_mouse)
+    #define NOT_FOUND_DPADS (!found_dpad_as_mouse || !found_left_analog_as_mouse || !found_right_analog_as_mouse || !found_left_analog_as_absolute_mouse || !found_right_analog_as_absolute_mouse)
 
     #define NOT_FOUND_INPUT_SETS ((found_charset == NULL) && (found_wordset == NULL))
 
@@ -627,7 +643,7 @@ const gptokeyb_button *state_button(int btn)
             if (current->button[btn].action == ACT_PARENT)
                 continue;
 
-            GPTK2_DEBUG("found temp[%s] -> %s\n", gbtn_names[sbtn], gbtn_names[btn]);
+            GPTK2_DEBUG(DBG_STATES, "found temp[%s] -> %s\n", gbtn_names[sbtn], gbtn_names[btn]);
 
             return &current->button[btn];
         }
@@ -646,7 +662,7 @@ const gptokeyb_button *state_button(int btn)
 
         if (button->action != ACT_PARENT)
         {
-            GPTK2_DEBUG("found stack[%d] -> %s\n", current_depth, gbtn_names[btn]);
+            GPTK2_DEBUG(DBG_STATES, "found stack[%d] -> %s\n", current_depth, gbtn_names[btn]);
             return button;
         }
 
@@ -699,7 +715,7 @@ void update_button(int btn, bool pressed)
 
     if (was_pressed(btn))
     {
-        GPTK2_DEBUG("%s -> %s\n", gbtn_names[btn], (pressed ? "pressed" : "released"));
+        GPTK2_DEBUG(DBG_GAMEPAD, "%s -> pressed\n", gbtn_names[btn]);
 
         if ((current_state.in_repeat & btn_mask) != 0)
         {   // if we're in repeat we get the held button.
@@ -742,7 +758,7 @@ void update_button(int btn, bool pressed)
             if (button->keycode != 0)
             {
                 int mod = button->modifier | text_input_chord_mods();
-                GPTK2_DEBUG("PRESSED '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
+                GPTK2_DEBUG(DBG_KEYBOARD, "PRESSED '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
                 emitKey(kb_uinp_fd, button->keycode, true, mod);
 
                 if (button->repeat && !(current_state.in_repeat & btn_mask))
@@ -882,12 +898,14 @@ void update_button(int btn, bool pressed)
         if (button->keycode != 0)
         {
             int mod = button->modifier | text_input_chord_mods();
-            GPTK2_DEBUG("PRESSED '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
+            GPTK2_DEBUG(DBG_KEYBOARD, "PRESSED '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
             emitKey(kb_uinp_fd, button->keycode, true, mod);
         }
     }
     else if (was_released(btn))
     {
+        GPTK2_DEBUG(DBG_GAMEPAD, "%s -> released\n", gbtn_names[btn]);
+
         button = current_state.button_held[btn];
 
         // Not repeating this button, lets clear the held button
@@ -896,8 +914,6 @@ void update_button(int btn, bool pressed)
 
         if (button == NULL)
             return;
-
-        // GPTK2_DEBUG("%s -> %s\n", gbtn_names[btn], (pressed ? "pressed" : "released"));
 
         if ((current_state.pop_held & btn_mask) != 0)
         {
@@ -913,7 +929,7 @@ void update_button(int btn, bool pressed)
         if (button->keycode != 0)
         {
             int mod = button->modifier | text_input_chord_mods();
-            GPTK2_DEBUG("RELEASE '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
+            GPTK2_DEBUG(DBG_KEYBOARD, "RELEASE '%s' -> '%s'\n", gbtn_names[btn], find_keycode(button->keycode));
             emitKey(kb_uinp_fd, button->keycode, false, mod);
         }
 

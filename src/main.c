@@ -41,6 +41,8 @@
 
 #define MAX_PROCESS_NAME 64
 
+#define GPTK2_OPTIONS "vk1g:hdD:xp:c:ZXPH:s:"
+
 #ifndef MAX_PATH
 #define MAX_PATH 1024
 #endif
@@ -62,9 +64,26 @@ char user_config_file[MAX_PATH];
 char game_prefix[MAX_PROCESS_NAME] = "";
 char kill_process_name[MAX_PROCESS_NAME] = "";
 
+Uint32 debug_flags = DBG_NONE;
+
 
 gptokeyb_config *default_config=NULL;
 
+
+
+static int main_wait_timeout()
+{   // milliseconds the main loop may block for, or -1 to wait for the next event.
+    int repeat_wait = state_repeat_timeout();
+    int scroll_wait = scroll_adaptive_wait_ms();
+
+    if (repeat_wait < 0)
+        return scroll_wait;
+
+    if (scroll_wait < 0)
+        return repeat_wait;
+
+    return (repeat_wait < scroll_wait) ? repeat_wait : scroll_wait;
+}
 
 
 int main(int argc, char* argv[])
@@ -148,10 +167,24 @@ int main(int argc, char* argv[])
         }
     }
 
-    while ((opt = getopt(argc, argv, "vk1g:hdxp:c:ZXPH:s:")) != -1)
+    // Parse debug categories first so they apply to config files loaded by -c.
+    opterr = 0;
+    while ((opt = getopt(argc, argv, GPTK2_OPTIONS)) != -1)
+    {
+        if (opt == 'D')
+            debug_parse(optarg);
+    }
+    opterr = 1;
+    optind = 1;
+
+    while ((opt = getopt(argc, argv, GPTK2_OPTIONS)) != -1)
     {
         switch (opt)
         {
+        case 'D':
+            // handled above.
+            break;
+
         case 'k':
         case '1':
             // do nothing.
@@ -248,7 +281,7 @@ int main(int argc, char* argv[])
                 fprintf(stderr, "\n");
             }
 
-            fprintf(stderr, "Usage: %s <program> [-dPXZ] [-H hotkey] [-c <config.ini>] [-p control_mode]\n",
+            fprintf(stderr, "Usage: %s <program> [-dPXZ] [-D debug] [-H hotkey] [-c <config.ini>] [-p control_mode]\n",
                 argv[0]);
             fprintf(stderr, "\n");
             fprintf(stderr, "Args:\n");
@@ -262,6 +295,7 @@ int main(int argc, char* argv[])
             fprintf(stderr, "  -p  \"control\"       - what control mode to start in.\n");
             fprintf(stderr, "\n");
             fprintf(stderr, "  -d                  - dump config parsed.\n");
+            fprintf(stderr, "  -D  \"categories\"    - comma separated debug output: states, gamepad, keyboard, config, all.\n");
             fprintf(stderr, "  -v                  - print version and quit.");
             fprintf(stderr, "\n");
             return 1;
@@ -419,6 +453,7 @@ int main(int argc, char* argv[])
     int mouse_x=0;
     int mouse_y=0;
     bool mouse_moved=false;
+    int wait_timeout;
     vector2d mouse_move;
     // Sub-pixel movement carried over between updates, so slow stick
     // pushes still move the mouse instead of rounding down to 0.
@@ -483,7 +518,7 @@ int main(int argc, char* argv[])
 
             if (mouse_x != 0 || mouse_y != 0) {
                 emitRelativeMouseMotion(mouse_x, mouse_y);
-                GPTK2_DEBUG("relative mouse move %d %d\n", mouse_x, mouse_y);
+                GPTK2_DEBUG(DBG_KEYBOARD, "relative mouse move %d %d\n", mouse_x, mouse_y);
             }
 
             // Keep ticking while the stick is pushed, even if this update
@@ -524,9 +559,9 @@ int main(int argc, char* argv[])
             // TODO: FIX ME
             SDL_Delay(current_state.mouse_delay);
         }
-        else if (scroll_adaptive_wait_ms() >= 0) {
-            // Scroll stick is held: wake up regularly even without events.
-            if (SDL_WaitEventTimeout(&event, scroll_adaptive_wait_ms()))
+        else if ((wait_timeout = main_wait_timeout()) >= 0) {
+            // A held button is repeating or the scroll stick is held: wake up in time even without new events.
+            if (SDL_WaitEventTimeout(&event, wait_timeout))
                 handleInputEvent(&event);
         }
         else {

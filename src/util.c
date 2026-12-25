@@ -499,28 +499,72 @@ bool process_with_pkill(const char *process_name, bool use_sudo)
 }
 
 
+static int process_parent(int pid)
+{   // parent pid of pid, or -1 if unknown.
+    char path[64];
+    char stat_buffer[512];
+
+    snprintf(path, sizeof(path), "/proc/%d/stat", pid);
+
+    FILE *fp = fopen(path, "r");
+    if (fp == NULL)
+        return -1;
+
+    size_t len = fread(stat_buffer, 1, sizeof(stat_buffer) - 1, fp);
+    fclose(fp);
+    stat_buffer[len] = '\0';
+
+    // The process name can contain spaces and brackets, the parent pid comes after the last ')'.
+    char *after_name = strrchr(stat_buffer, ')');
+    int ppid = -1;
+
+    if (after_name == NULL || sscanf(after_name + 1, " %*c %d", &ppid) != 1)
+        return -1;
+
+    return ppid;
+}
+
+
+static bool process_is_ours(int pid)
+{   // pgrep -f also matches gptokeyb2 itself (its command line contains the
+    // process name), anything that started it, and the popen shell running pgrep.
+    if (process_parent(pid) == getpid())
+        return true;
+
+    for (int ancestor = getpid(); ancestor > 1; ancestor = process_parent(ancestor))
+    {
+        if (ancestor == pid)
+            return true;
+    }
+
+    return false;
+}
+
+
 bool process_with_kill(const char *process_name, bool use_sudo)
 {
     char temp_buffer[KILL_BUFFER];
     bool status = false;
+    bool found = false;
 
-    snprintf(temp_buffer, KILL_BUFFER, "ps | grep '%s' | grep -v grep | awk '{print $1}'", process_name);
+    snprintf(temp_buffer, KILL_BUFFER, "pgrep -f '%s'", process_name);
 
     FILE *fp = popen(temp_buffer, "r");
     if (fp == NULL) {
-        perror("Error executing ps command");
+        perror("Error executing pgrep command");
         return false;
     }
 
     char pid_str[32];
 
-    if (fgets(pid_str, sizeof(pid_str), fp) != NULL)
+    while (fgets(pid_str, sizeof(pid_str), fp) != NULL)
     {
-        // Trim the newline character
-        pid_str[strcspn(pid_str, "\n")] = 0;
-
-        // Convert string to integer
         int pid = atoi(pid_str);
+
+        if (pid <= 0 || process_is_ours(pid))
+            continue;
+
+        found = true;
 
         // Kill the process
         if (use_sudo)
@@ -528,10 +572,10 @@ bool process_with_kill(const char *process_name, bool use_sudo)
         else
             snprintf(temp_buffer, KILL_BUFFER, "kill -9 %d", pid);
 
-        int status = system(temp_buffer);
-        if (status == -1)
+        int ret = system(temp_buffer);
+        if (ret != 0)
         {
-            perror("Error executing kill command");
+            fprintf(stderr, "Unable to kill '%s' with PID %d.\n", process_name, pid);
         }
         else
         {
@@ -539,7 +583,8 @@ bool process_with_kill(const char *process_name, bool use_sudo)
             printf("Process with name '%s' and PID %d killed successfully.\n", process_name, pid);
         }
     }
-    else
+
+    if (!found)
     {
         printf("No process with name '%s' found.\n", process_name);
     }
@@ -552,10 +597,10 @@ bool process_with_kill(const char *process_name, bool use_sudo)
 
 void process_with_pc_quit()
 {
-    emitKey(kb_uinp_fd, KEY_F4, true, KEY_LEFTALT);
+    emitKey(kb_uinp_fd, KEY_F4, true, MOD_ALT);
     SDL_Delay(15);
 
-    emitKey(kb_uinp_fd, KEY_F4, false, KEY_LEFTALT);
+    emitKey(kb_uinp_fd, KEY_F4, false, MOD_ALT);
     SDL_Delay(15);
 }
 
@@ -572,6 +617,56 @@ bool process_kill()
         return process_with_kill(kill_process_name, want_sudo);
 
     return process_with_pkill(kill_process_name, want_sudo);
+}
+
+
+static const struct {
+    const char *name;
+    Uint32 flag;
+} debug_categories[] = {
+    {"none",     DBG_NONE},
+    {"states",   DBG_STATES},
+    {"gamepad",  DBG_GAMEPAD},
+    {"keyboard", DBG_KEYBOARD},
+    {"config",   DBG_CONFIG},
+    {"all",      DBG_ALL},
+};
+
+
+void debug_parse(const char *categories)
+{   // parse a comma separated list of debug categories, eg: "states,gamepad"
+    char buffer[256];
+    char *save_ptr = NULL;
+
+    strncpy(buffer, categories, sizeof(buffer) - 1);
+    buffer[sizeof(buffer) - 1] = '\0';
+
+    for (char *name = strtok_r(buffer, ",", &save_ptr); name != NULL; name = strtok_r(NULL, ",", &save_ptr))
+    {
+        bool found = false;
+
+        for (size_t i=0; i < (sizeof(debug_categories) / sizeof(debug_categories[0])); i++)
+        {
+            if (strcasecmp(name, debug_categories[i].name) == 0)
+            {
+                if (debug_categories[i].flag == DBG_NONE)
+                    debug_flags = DBG_NONE;
+                else
+                    debug_flags |= debug_categories[i].flag;
+
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
+            fprintf(stderr, "unknown debug category '%s', expected: states, gamepad, keyboard, config, all, none\n", name);
+    }
+
+#ifndef GPTK2_DEBUG_ENABLED
+    if (debug_flags != DBG_NONE)
+        fprintf(stderr, "debug output was disabled at compile time.\n");
+#endif
 }
 
 
