@@ -318,6 +318,7 @@ void config_dump()
     printf("adaptive_scroll = %s\n", (current_state.adaptive_scroll ? "true" : "false" ));
     printf("mouse_accel_power = %d\n", current_state.mouse_accel_power);
     printf("scroll_accel_power = %d\n", current_state.scroll_accel_power);
+    printf("scroll_deadzone = %d\n", current_state.scroll_deadzone);
     printf("scroll_fastest_ms = %d\n", current_state.scroll_fastest_ms);
     printf("dir_stick_deadzone = %d\n", current_state.dir_stick_deadzone);
     printf("dir_stick_release = %d\n", current_state.dir_stick_release);
@@ -747,6 +748,9 @@ void set_cfg_config(const char *name, const char *value, token_ctx *token_state)
 
     else if (strcasecmp(name, "adaptive_scroll") == 0)
         current_state.adaptive_scroll = atob_default(value, false);
+
+    else if (strcasecmp(name, "scroll_deadzone") == 0)
+        current_state.scroll_deadzone = atoi_between(value, 500, 30000, 5000);
 
     else if (strcasecmp(name, "scroll_fastest_ms") == 0)
         current_state.scroll_fastest_ms = atoi_between(value, 10, 150, 40);

@@ -43,6 +43,11 @@
 
 #define GPTK2_OPTIONS "vk1g:hdD:xp:c:ZXPH:s:"
 
+// Relative mouse movement is split into small steps by elapsed time. Moving
+// once per mouse_delay (~62 Hz) beats against a 60 Hz screen and judders.
+#define MOUSE_STEP_MS 4
+#define MOUSE_MAX_STEP_MS 50  // don't jump after a pause in the main loop
+
 #ifndef MAX_PATH
 #define MAX_PATH 1024
 #endif
@@ -459,6 +464,8 @@ int main(int argc, char* argv[])
     // pushes still move the mouse instead of rounding down to 0.
     float mouse_frac_x=0.0f;
     float mouse_frac_y=0.0f;
+    Uint64 mouse_last_step=0;   // 0 = not moving
+    Uint32 mouse_wait=0;
     float slow_scale = (100.0 / (float)(current_state.mouse_slow_scale));
 
     while (current_state.running)
@@ -503,14 +510,30 @@ int main(int argc, char* argv[])
                 move_y /= slow_scale;
             }
 
+            float elapsed_ms = MOUSE_STEP_MS;
+
             if (move_x == 0.0f && move_y == 0.0f)
             {   // stopped: drop leftovers so the next move starts clean
                 mouse_frac_x = 0.0f;
                 mouse_frac_y = 0.0f;
+                mouse_last_step = 0;
+            }
+            else
+            {
+                Uint64 step_now = SDL_GetPerformanceCounter();
+
+                if (mouse_last_step != 0)
+                    elapsed_ms = (float)(step_now - mouse_last_step) * 1000.0f / (float)SDL_GetPerformanceFrequency();
+
+                if (elapsed_ms > MOUSE_MAX_STEP_MS)
+                    elapsed_ms = MOUSE_MAX_STEP_MS;
+
+                mouse_last_step = step_now;
             }
 
-            mouse_frac_x += move_x;
-            mouse_frac_y += move_y;
+            // move_x/y are pixels per mouse_delay
+            mouse_frac_x += move_x * elapsed_ms / (float)current_state.mouse_delay;
+            mouse_frac_y += move_y * elapsed_ms / (float)current_state.mouse_delay;
             mouse_x = (int)mouse_frac_x;
             mouse_y = (int)mouse_frac_y;
             mouse_frac_x -= (float)mouse_x;
@@ -524,7 +547,14 @@ int main(int argc, char* argv[])
             // Keep ticking while the stick is pushed, even if this update
             // moved less than a pixel, so the fractions keep adding up.
             if (move_x != 0.0f || move_y != 0.0f)
+            {
                 mouse_moved=true;
+                mouse_wait=MOUSE_STEP_MS;
+            }
+        }
+        else
+        {
+            mouse_last_step = 0;
         }
 
         if (current_state.mouse_absolute_x != 0 || current_state.mouse_absolute_y != 0)
@@ -550,6 +580,10 @@ int main(int argc, char* argv[])
                 abs(mouse_y - current_state.absolute_center_y) > current_state.absolute_deadzone) {
                 
                 emitAbsoluteMouseMotion(mouse_x, mouse_y);
+
+                if (!mouse_moved)
+                    mouse_wait=current_state.mouse_delay;
+
                 mouse_moved=true;
             }
         }
@@ -557,7 +591,7 @@ int main(int argc, char* argv[])
         if (mouse_moved) {
             // sleep.
             // TODO: FIX ME
-            SDL_Delay(current_state.mouse_delay);
+            SDL_Delay(mouse_wait);
         }
         else if ((wait_timeout = main_wait_timeout()) >= 0) {
             // A held button is repeating or the scroll stick is held: wake up in time even without new events.

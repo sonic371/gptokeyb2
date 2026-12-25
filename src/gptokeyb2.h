@@ -99,6 +99,9 @@
 // This should be tested to find a better value.
 #define DEFAULT_MOUSE_WHEEL_AMOUNT 1
 
+// REL_WHEEL_HI_RES units per wheel notch, fixed by the kernel.
+#define WHEEL_NOTCH 120
+
 // keyboard mods
 #define MOD_SHIFT 0x01
 #define MOD_CTRL  0x02
@@ -351,6 +354,7 @@ typedef struct
     int deadzone_triggers;
     int scroll_accel_power;    // 100 = linear, 200 = quadratic, etc
     bool adaptive_scroll;      // right analog Y scrolls the mouse wheel
+    int scroll_deadzone;       // stick push (0-32767) before scrolling starts
     int scroll_fastest_ms;     // ms between scroll notches at full tilt
 
     // 8pen stick input
@@ -524,6 +528,7 @@ void emit(int fd, int type, int code, int val);
 void emitRelativeMouseMotion(int x, int y);
 void emitAbsoluteMouseMotion(int x, int y);
 void emitMouseWheel(int wheel);
+void emitMouseWheelHiRes(int units);
 void emitAxisMotion(int code, int value);
 void emitTextInputKey(int code, bool uppercase);
 void emitKey(int fd, int code, bool is_pressed, int modifier);

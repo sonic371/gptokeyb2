@@ -1089,6 +1089,7 @@ static int dir_get_stick_dir(int ax, int ay)
 
 // Adaptive scroll state
 static Uint32 scroll_timer = 0;
+static float scroll_frac = 0.0f;   // part of a unit not sent yet
 static int stick_active = STICK_NONE;
 
 
@@ -1371,12 +1372,15 @@ void input_dir_reset_position()
 // ---------------------------------------------------------------------------
 // Adaptive scroll acceleration
 // ---------------------------------------------------------------------------
-// Reads the right analog Y value and emits scroll events with speed
-// proportional to how far the stick is pushed.
+// Reads the right analog Y value and scrolls in many small high-resolution
+// steps, faster the further the stick is pushed.
 
-#define SCROLL_DEADZONE 5000
-#define SCROLL_MIN_RATE 150   // ms between scrolls at minimum push
-// ms between scrolls at full tilt comes from current_state.scroll_fastest_ms
+// Configurable with scroll_deadzone in [config].
+#define SCROLL_DEADZONE (current_state.scroll_deadzone)
+#define SCROLL_TICK_MS 8       // time between scroll steps
+#define SCROLL_MAX_STEP_MS 50  // don't jump after a pause in the main loop
+// Speed goes from 0 at the deadzone to one wheel notch per
+// current_state.scroll_fastest_ms at full tilt.
 
 
 // How long the main loop may block waiting for events: -1 = forever, or
@@ -1389,7 +1393,7 @@ int scroll_adaptive_wait_ms()
     if (abs(current_state.current_right_analog_y) < SCROLL_DEADZONE)
         return -1;
 
-    return current_state.scroll_fastest_ms / 2;
+    return SCROLL_TICK_MS;
 }
 
 void scroll_adaptive_poll()
@@ -1408,12 +1412,28 @@ void scroll_adaptive_poll()
     if (abs_y < SCROLL_DEADZONE)
     {
         scroll_timer = 0;
+        scroll_frac = 0.0f;
         return;
     }
 
-    // Calculate scroll rate based on stick magnitude
-    // Map stick magnitude (SCROLL_DEADZONE..32768) to rate (SCROLL_MIN_RATE..scroll_fastest_ms)
-    float t = (float)(abs_y - SCROLL_DEADZONE) / (32768.0f - SCROLL_DEADZONE);
+    Uint32 now = SDL_GetTicks();
+    Uint32 elapsed = SCROLL_TICK_MS;
+
+    if (scroll_timer != 0)
+    {
+        elapsed = now - scroll_timer;
+
+        if (elapsed < SCROLL_TICK_MS)
+            return;
+
+        if (elapsed > SCROLL_MAX_STEP_MS)
+            elapsed = SCROLL_MAX_STEP_MS;
+    }
+
+    scroll_timer = now;
+
+    // Map stick magnitude (SCROLL_DEADZONE..32768) to speed (0..1)
+    float t = (float)(abs_y - SCROLL_DEADZONE) / (32768.0f - (float)SCROLL_DEADZONE);
     if (t > 1.0f) t = 1.0f;
 
     // Apply acceleration power curve
@@ -1421,19 +1441,12 @@ void scroll_adaptive_poll()
     if (power < 0.1f) power = 1.0f;
     t = powf(t, power);  // higher power = gentler on small pushes, faster near full tilt
 
-    int fastest = current_state.scroll_fastest_ms;
-    int rate = (int)(SCROLL_MIN_RATE - (SCROLL_MIN_RATE - fastest) * t);
-    if (rate < fastest) rate = fastest;
-    if (rate > SCROLL_MIN_RATE) rate = SCROLL_MIN_RATE;
+    float units = t * (float)(WHEEL_NOTCH * elapsed) / (float)current_state.scroll_fastest_ms;
 
-    // Check if enough time has passed since last scroll
-    Uint32 now = SDL_GetTicks();
-    if (scroll_timer != 0 && (now - scroll_timer) < (Uint32)rate)
-        return;
+    // stick UP = scroll up, stick DOWN = scroll down
+    scroll_frac += (ay < 0) ? units : -units;
 
-    scroll_timer = now;
-
-    // Emit scroll event (inverted: stick UP = scroll down, stick DOWN = scroll up)
-    int direction = (ay < 0) ? 1 : -1;
-    emitMouseWheel(direction);
+    int whole = (int)scroll_frac;
+    scroll_frac -= (float)whole;
+    emitMouseWheelHiRes(whole);
 }

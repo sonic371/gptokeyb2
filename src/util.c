@@ -469,11 +469,32 @@ void emitAbsoluteMouseMotion(int x, int y)
 
 void emitMouseWheel(int wheel)
 {
-    if (wheel != 0)
-    {
-        emit(kb_uinp_fd, EV_REL, REL_WHEEL, wheel);
-        emit(kb_uinp_fd, EV_SYN, SYN_REPORT, 0);
-    }
+    emitMouseWheelHiRes(wheel * WHEEL_NOTCH);
+}
+
+
+void emitMouseWheelHiRes(int units)
+{   // WHEEL_NOTCH units make one wheel notch. Programs that only know whole
+    // notches get a normal wheel event each time enough units have added up.
+    static int pending = 0;
+
+    if (units == 0)
+        return;
+
+    if ((units > 0) != (pending > 0))
+        pending = 0;
+
+    pending += units;
+
+    int notches = pending / WHEEL_NOTCH;
+    pending -= notches * WHEEL_NOTCH;
+
+    emit(kb_uinp_fd, EV_REL, REL_WHEEL_HI_RES, units);
+
+    if (notches != 0)
+        emit(kb_uinp_fd, EV_REL, REL_WHEEL, notches);
+
+    emit(kb_uinp_fd, EV_SYN, SYN_REPORT, 0);
 }
 
 

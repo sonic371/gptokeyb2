@@ -128,7 +128,8 @@ void setupFakeKeyboardMouseDevice()
         ioctl(fd, UI_SET_KEYBIT, BTN_RIGHT) ||
         ioctl(fd, UI_SET_KEYBIT, BTN_MIDDLE) ||
         // FUCKING SCHROLL WHEEL
-        ioctl(fd, UI_SET_RELBIT, REL_WHEEL)
+        ioctl(fd, UI_SET_RELBIT, REL_WHEEL) ||
+        ioctl(fd, UI_SET_RELBIT, REL_WHEEL_HI_RES)
         ) {
         fprintf(stderr, "One of the keyboard/mouse ioctls failed: %s\n", strerror(errno));
         exit(255);
