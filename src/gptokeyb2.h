@@ -106,6 +106,7 @@
 #define MOD_SHIFT 0x01
 #define MOD_CTRL  0x02
 #define MOD_ALT   0x04
+#define MOD_SUPER 0x08
 
 
 // Deadzone modes
@@ -362,6 +363,7 @@ typedef struct
     int dir_stick_release;     // below this the stick counts as centered (commit)
     int dir_diagonal_ratio;    // 150 = dominant axis must be 1.5x the other
     int dir_combo_timeout;     // max ms between the two directions of a combo
+    bool dir_flick_arrows;     // one direction and back to center = arrow key
 
     int hotkey_gbtn;
     bool running;
@@ -580,6 +582,7 @@ void input_dir_combo_press(int direction);
 void input_dir_commit_slot(int slot);
 void input_dir_commit_current();
 void input_dir_analog_poll();
+int input_dir_wait_ms();
 void input_dir_reset_position();
 
 // Adaptive scroll acceleration

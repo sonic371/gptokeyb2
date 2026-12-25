@@ -339,6 +339,12 @@ void emitModifier(bool pressed, int modifier)
         emit(kb_uinp_fd, EV_KEY, KEY_LEFTCTRL, pressed ? 1 : 0);
         emit(kb_uinp_fd, EV_SYN, SYN_REPORT, 0);        
     }
+
+    if ((modifier & MOD_SUPER) != 0)
+    {
+        emit(kb_uinp_fd, EV_KEY, KEY_LEFTMETA, pressed ? 1 : 0);
+        emit(kb_uinp_fd, EV_SYN, SYN_REPORT, 0);
+    }
 }
 
 
@@ -379,9 +385,6 @@ void emitTextInputKey(int code, bool uppercase)
     if (mod != 0 && uppercase)
         mod |= MOD_SHIFT;
 
-    // When mod has SHIFT from R1, the keycode is already the right character
-    // (e.g., 'l' stays 'l', no shift key needed). When mod has CTRL from A,
-    // we emit the key with the modifier attached.
     if (mod != 0)
     {
         emitKey(kb_uinp_fd, code, true, mod);

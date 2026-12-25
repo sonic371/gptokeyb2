@@ -612,7 +612,7 @@ static void input_forget()
 
 static void input_advance()
 {   // The character at current_offset was just typed, move past it.
-    if (text_input_chord_mods() & (MOD_CTRL | MOD_ALT))
+    if (text_input_chord_mods() & (MOD_CTRL | MOD_ALT | MOD_SUPER))
     {   // it was a shortcut, not text
         input_forget();
         return;
@@ -1093,6 +1093,90 @@ static float scroll_frac = 0.0f;   // part of a unit not sent yet
 static int stick_active = STICK_NONE;
 
 
+// A flick (one direction, then back to center) sends an arrow key, like 8VIM's
+// center-out swipe. Holding the direction repeats the key.
+#define FLICK_MIN_PUSH 20000    // ignores nudges and the stick springing back
+#define FLICK_GRACE_MS 40       // a letter may cut through the center this long
+#define FLICK_REPEAT_MS 50
+
+static int flick_peak = 0;            // furthest push since leaving the center
+static bool flick_repeating = false;  // held long enough to repeat
+static Uint32 flick_next = 0;         // when to send the next repeat
+static bool flick_centered = false;   // back in the center, grace time running
+static Uint32 flick_center_time = 0;
+static int flick_dir = -1;            // arrow to send after the grace time
+
+
+static void flick_send(int direction)
+{
+    static const int arrows[4] = { KEY_RIGHT, KEY_UP, KEY_LEFT, KEY_DOWN };
+
+    emitTextInputKey(arrows[direction], false);
+    input_forget();     // the cursor moved
+    haptic_bump(0x3FFF, 20);
+}
+
+
+static void flick_finish()
+{   // The stick stayed centered (or went the opposite way): no letter follows.
+    int direction = flick_dir;
+
+    flick_centered = false;
+    flick_dir = -1;
+    combo_first_dir = -1;
+
+    if (direction >= 0)
+        flick_send(direction);
+}
+
+
+static void dir_stick_centered()
+{
+    if (dir_group_index >= 0)
+    {
+        input_dir_commit_current();
+    }
+    else if (current_state.dir_flick_arrows)
+    {
+        flick_centered = true;
+        flick_center_time = SDL_GetTicks();
+        flick_dir = (!flick_repeating && flick_peak >= FLICK_MIN_PUSH) ? combo_first_dir : -1;
+    }
+
+    flick_repeating = false;
+    flick_peak = 0;
+}
+
+
+static bool flick_can_repeat()
+{
+    return current_state.dir_flick_arrows && dir_group_index < 0 &&
+           dir_stick_last_dir >= 0 && combo_first_dir == dir_stick_last_dir &&
+           flick_peak >= FLICK_MIN_PUSH;
+}
+
+
+// How long the main loop may block while a flick is waiting: -1 = forever.
+int input_dir_wait_ms()
+{
+    if (!input_active() || active_char_set == NULL)
+        return -1;
+
+    Uint32 due;
+
+    if (flick_centered)
+        due = flick_center_time + FLICK_GRACE_MS;
+    else if (flick_can_repeat())
+        due = flick_repeating ? flick_next : combo_first_time + COMBO_TIMEOUT_MS;
+    else
+        return -1;
+
+    int wait = (int)(due - SDL_GetTicks());
+
+    return (wait < 5) ? 5 : wait;
+}
+
+
 // Called from state_update() every frame to poll both analog sticks
 // for direction combo detection. Either stick can be used for input.
 void input_dir_analog_poll()
@@ -1105,6 +1189,10 @@ void input_dir_analog_poll()
     int rx = current_state.current_right_analog_x;
     int ry = current_state.current_right_analog_y;
     int ax = 0, ay = 0;
+    Uint32 now = SDL_GetTicks();
+
+    if (flick_centered && SDL_TICKS_PASSED(now, flick_center_time + FLICK_GRACE_MS))
+        flick_finish();
 
     // Determine which stick has movement
     int left_mag  = dir_stick_mag(lx, ly);
@@ -1148,9 +1236,7 @@ void input_dir_analog_poll()
         // Stick returned to center
         if (stick_active != STICK_NONE && dir_stick_last_dir >= 0)
         {
-            // Commit if a group is selected
-            if (dir_group_index >= 0)
-                input_dir_commit_current();
+            dir_stick_centered();
             dir_stick_last_dir = -1;
         }
         stick_active = STICK_NONE;
@@ -1168,22 +1254,51 @@ void input_dir_analog_poll()
     }
     stick_active = pick;
 
+    if (dir_stick_mag(ax, ay) > flick_peak)
+        flick_peak = dir_stick_mag(ax, ay);
+
     // Determine current stick direction with diagonal exclusion
     int stick_dir = dir_get_stick_dir(ax, ay);
+
+    if (flick_repeating && stick_dir >= 0 && stick_dir != dir_stick_last_dir)
+        return;     // slipped sideways while repeating: wait for the center
+
+    if (stick_dir == dir_stick_last_dir && flick_can_repeat() &&
+        SDL_TICKS_PASSED(now, flick_repeating ? flick_next : combo_first_time + COMBO_TIMEOUT_MS))
+    {
+        flick_repeating = true;
+        flick_next = now + FLICK_REPEAT_MS;
+        flick_send(stick_dir);
+    }
 
     // Edge detection: only fire when direction changes
     if (stick_dir != dir_stick_last_dir)
     {
         if (stick_dir >= 0)
         {
+            if (dir_group_index < 0 && dir_stick_last_dir >= 0 &&
+                stick_dir == (dir_stick_last_dir + 2) % 4)
+            {   // straight through the center, e.g. the stick springing back
+                dir_stick_centered();
+                flick_peak = dir_stick_mag(ax, ay);
+            }
+
+            if (flick_centered)
+            {
+                // Opposite directions never make a letter, so the flick is done
+                if (flick_dir >= 0 && stick_dir == (flick_dir + 2) % 4)
+                    flick_finish();
+
+                flick_centered = false;
+                flick_dir = -1;
+            }
+
             // Treat this as a combo press (it gives the haptic feedback)
             input_dir_combo_press(stick_dir);
         }
         else
         {
-            // Stick returned to center — commit if a group is selected
-            if (dir_group_index >= 0)
-                input_dir_commit_current();
+            dir_stick_centered();
         }
         dir_stick_last_dir = stick_dir;
     }
@@ -1326,23 +1441,7 @@ void input_dir_commit_current()
     char c = input_text[current_offset];
     if (c != 0)
     {
-        // If R1 is held, type the uppercase version
-        if (is_pressed(GBTN_R1))
-        {
-            // Look up the uppercase version via toupper and find its keycode
-            char upper = toupper(c);
-            short keycode = characters[(unsigned char)upper].keycode;
-            bool shift = characters[(unsigned char)upper].shift;
-            if (keycode != 0)
-                emitTextInputKey(keycode, shift);
-            else
-                input_add_char();
-        }
-        else
-        {
-            input_add_char();
-        }
-
+        input_add_char();
         input_advance();
     }
 
@@ -1364,6 +1463,10 @@ void input_dir_reset_position()
     dir_group_size = 4;
     dir_stick_last_dir = -1;
     stick_active = STICK_NONE;
+    flick_peak = 0;
+    flick_repeating = false;
+    flick_centered = false;
+    flick_dir = -1;
     scroll_timer = 0;
     // printf("dir_reset_position\n");
 }

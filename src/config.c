@@ -324,6 +324,7 @@ void config_dump()
     printf("dir_stick_release = %d\n", current_state.dir_stick_release);
     printf("dir_diagonal_ratio = %d\n", current_state.dir_diagonal_ratio);
     printf("dir_combo_timeout = %d\n", current_state.dir_combo_timeout);
+    printf("dir_flick_arrows = %s\n", (current_state.dir_flick_arrows ? "true" : "false" ));
     printf("dpad_mouse_step = %d\n", current_state.dpad_mouse_step);
     printf("absolute_center_x = %d\n", current_state.absolute_center_x);
     printf("absolute_center_y = %d\n", current_state.absolute_center_y);
@@ -452,7 +453,7 @@ void config_dump()
                 continue;
             }
 
-            if (current->overlay_mode == OVL_CLEAR && current->button[btn].keycode == 0 && current->button[btn].action == 0)
+            if (current->overlay_mode == OVL_CLEAR && current->button[btn].keycode == 0 && current->button[btn].action == 0 && current->button[btn].modifier == 0)
             {
                 if ((btn == GBTN_Y) || (btn == GBTN_R3) || (btn == GBTN_GUIDE) || (btn == GBTN_DPAD_RIGHT) || (btn == GBTN_LEFT_ANALOG_RIGHT))
                     need_newline = true;
@@ -483,16 +484,19 @@ void config_dump()
                     printf(" \'%s\'", key_str);
                 else
                     printf(" \"%s\"", key_str);
-
-                if ((current->button[btn].modifier & MOD_ALT) != 0)
-                    printf(" add_alt");
-
-                if ((current->button[btn].modifier & MOD_SHIFT) != 0)
-                    printf(" add_shift");
-
-                if ((current->button[btn].modifier & MOD_CTRL) != 0)
-                    printf(" add_ctrl");
             }
+
+            if ((current->button[btn].modifier & MOD_ALT) != 0)
+                printf(" add_alt");
+
+            if ((current->button[btn].modifier & MOD_SHIFT) != 0)
+                printf(" add_shift");
+
+            if ((current->button[btn].modifier & MOD_CTRL) != 0)
+                printf(" add_ctrl");
+
+            if ((current->button[btn].modifier & MOD_SUPER) != 0)
+                printf(" add_super");
 
             if (current->button[btn].action != 0)
             {
@@ -766,6 +770,9 @@ void set_cfg_config(const char *name, const char *value, token_ctx *token_state)
 
     else if (strcasecmp(name, "dir_combo_timeout") == 0)
         current_state.dir_combo_timeout = atoi_between(value, 100, 3000, 600);
+
+    else if (strcasecmp(name, "dir_flick_arrows") == 0)
+        current_state.dir_flick_arrows = atob_default(value, false);
 
     else if (strcasecmp(name, "deadzone_delay") == 0)
         ((void)0);
@@ -1241,6 +1248,18 @@ void set_btn_config(gptokeyb_config *config, int btn, const char *name, const ch
             else
             {
                 config->button[btn].modifier |= MOD_SHIFT;
+            }
+        }
+        else if ((strcasecmp(token, "add_super") == 0) || (!first_run && (strcasecmp(token, "super") == 0)))
+        {
+            if (btn >= GBTN_MAX)
+            {
+                for (int sbtn=special_button_min(btn); sbtn < special_button_max(btn); sbtn++)
+                    config->button[sbtn].modifier |= MOD_SUPER;
+            }
+            else
+            {
+                config->button[btn].modifier |= MOD_SUPER;
             }
         }
         else if (strcasecmp(token, "repeat") == 0)

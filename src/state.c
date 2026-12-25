@@ -90,6 +90,7 @@ void state_init()
     current_state.dir_stick_release  = 8000;
     current_state.dir_diagonal_ratio = 150;
     current_state.dir_combo_timeout  = 600;
+    current_state.dir_flick_arrows   = false;
 
     current_state.mouse_delay  = 16;
 
@@ -674,30 +675,65 @@ const gptokeyb_button *state_button(int btn)
 }
 
 
-// A chord button only acts as a modifier when it has no binding of its own
-// in the current state, so e.g. "a = add_letter" never sends Ctrl.
-static bool chord_button_free(int btn)
-{
-    const gptokeyb_button *button = state_button(btn);
+// In text input mode a button bound to nothing but add_ctrl, add_alt, add_shift
+// or add_super is a modifier key: hold it to add that modifier to what is typed.
+static int chord_latched = 0;   // released, but kept until all are released
+static int chord_used = 0;      // sent with a key since it was pressed
 
-    return (button == NULL || (button->action == ACT_NONE && button->keycode == 0));
+
+static int chord_button_mods(const gptokeyb_button *button)
+{
+    if (button == NULL || button->action != ACT_NONE || button->keycode != 0)
+        return 0;
+
+    return button->modifier;
 }
 
 
-// In text input mode: holding an unbound A/B/R1 adds Ctrl/Alt/Shift.
-int text_input_chord_mods()
+static int chord_held_mods()
 {
     int mod = 0;
 
+    for (int btn=0; btn < GBTN_MAX; btn++)
+    {
+        if (is_pressed(btn))
+            mod |= chord_button_mods(current_state.button_held[btn]);
+    }
+
+    return mod;
+}
+
+
+static void chord_pressed(int mod)
+{
+    chord_used &= ~mod;
+}
+
+
+static void chord_released(int mod)
+{   // Opposite buttons can't be held with one thumb. So a modifier that was not
+    // used yet stays on while the thumb slides to the next one.
+    if (chord_held_mods() == 0)
+    {
+        chord_latched = 0;
+        chord_used = 0;
+    }
+    else
+    {
+        chord_latched |= (mod & ~chord_used);
+    }
+}
+
+
+// Modifiers for the key that is about to be sent.
+int text_input_chord_mods()
+{
     if (!input_active())
         return 0;
 
-    if (is_pressed(GBTN_A) && chord_button_free(GBTN_A))
-        mod |= MOD_CTRL;
-    if (is_pressed(GBTN_B) && chord_button_free(GBTN_B))
-        mod |= MOD_ALT;
-    if (is_pressed(GBTN_R1) && chord_button_free(GBTN_R1))
-        mod |= MOD_SHIFT;
+    int mod = chord_held_mods() | chord_latched;
+
+    chord_used |= mod;
 
     return mod;
 }
@@ -742,6 +778,8 @@ void update_button(int btn, bool pressed)
 
         if (button == NULL)
             return;
+
+        chord_pressed(chord_button_mods(button));
 
         if (button->action == ACT_STATE_POP)
         {
@@ -929,6 +967,9 @@ void update_button(int btn, bool pressed)
             pop_temp_state(btn);
             current_state.pop_held &= ~btn_mask;
         }
+
+        if (chord_button_mods(button) != 0)
+            chord_released(chord_button_mods(button));
 
         // Always clear the state of a mouse button if it is released.
         current_state.mouse_slow &= ~btn_mask;

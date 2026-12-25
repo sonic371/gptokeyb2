@@ -76,18 +76,21 @@ gptokeyb_config *default_config=NULL;
 
 
 
+static int shorter_wait(int a, int b)
+{   // -1 = no limit
+    if (a < 0)
+        return b;
+
+    if (b < 0)
+        return a;
+
+    return (a < b) ? a : b;
+}
+
+
 static int main_wait_timeout()
 {   // milliseconds the main loop may block for, or -1 to wait for the next event.
-    int repeat_wait = state_repeat_timeout();
-    int scroll_wait = scroll_adaptive_wait_ms();
-
-    if (repeat_wait < 0)
-        return scroll_wait;
-
-    if (scroll_wait < 0)
-        return repeat_wait;
-
-    return (repeat_wait < scroll_wait) ? repeat_wait : scroll_wait;
+    return shorter_wait(input_dir_wait_ms(), shorter_wait(state_repeat_timeout(), scroll_adaptive_wait_ms()));
 }
 
 
@@ -594,7 +597,7 @@ int main(int argc, char* argv[])
             SDL_Delay(mouse_wait);
         }
         else if ((wait_timeout = main_wait_timeout()) >= 0) {
-            // A held button is repeating or the scroll stick is held: wake up in time even without new events.
+            // A button repeats, the scroll stick is held or a flick is waiting: wake up in time even without new events.
             if (SDL_WaitEventTimeout(&event, wait_timeout))
                 handleInputEvent(&event);
         }
